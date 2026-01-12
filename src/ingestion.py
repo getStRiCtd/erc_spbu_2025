@@ -1,16 +1,18 @@
-import os
 import json
 import pickle
-from typing import List, Union
 from pathlib import Path
-from tqdm import tqdm
+from typing import List, Union
 
-from dotenv import load_dotenv
-from openai import OpenAI
-from rank_bm25 import BM25Okapi
 import faiss
 import numpy as np
-from tenacity import retry, wait_fixed, stop_after_attempt
+from rank_bm25 import BM25Okapi
+from tenacity import retry, stop_after_attempt, wait_fixed
+from tqdm import tqdm
+
+from src.embeddings import BaseEmbedder, build_embedder
+from src.logger import get_logger
+
+logger = get_logger(__name__)
 
 
 class BM25Ingestor:
@@ -31,58 +33,55 @@ class BM25Ingestor:
         """
         output_dir.mkdir(parents=True, exist_ok=True)
         all_report_paths = list(all_reports_dir.glob("*.json"))
+        logger.info(f"Found {len(all_report_paths)} reports for BM25 processing.")
 
         for report_path in tqdm(all_report_paths, desc="Processing reports for BM25"):
-            # Load the report
-            with open(report_path, 'r', encoding='utf-8') as f:
-                report_data = json.load(f)
+            try:
+                with open(report_path, 'r', encoding='utf-8') as f:
+                    report_data = json.load(f)
+                    
+                text_chunks = [chunk['text'] for chunk in report_data['content']['chunks']]
+                bm25_index = self.create_bm25_index(text_chunks)
                 
-            # Extract text chunks and create BM25 index
-            text_chunks = [chunk['text'] for chunk in report_data['content']['chunks']]
-            bm25_index = self.create_bm25_index(text_chunks)
-            
-            # Save BM25 index
-            sha1_name = report_data["metainfo"]["sha1_name"]
-            output_file = output_dir / f"{sha1_name}.pkl"
-            with open(output_file, 'wb') as f:
-                pickle.dump(bm25_index, f)
+                sha1_name = report_data["metainfo"]["sha1_name"]
+                output_file = output_dir / f"{sha1_name}.pkl"
+                with open(output_file, 'wb') as f:
+                    pickle.dump(bm25_index, f)
+            except Exception as e:
+                logger.error(f"Error processing BM25 for {report_path}: {e}")
                 
-        print(f"Processed {len(all_report_paths)} reports")
+        logger.info(f"Processed {len(all_report_paths)} reports for BM25")
 
 class VectorDBIngestor:
-    def __init__(self):
-        self.llm = self._set_up_llm()
-
-    def _set_up_llm(self):
-        load_dotenv()
-        llm = OpenAI(
-            api_key=os.getenv("OPENAI_API_KEY"),
-            timeout=None,
-            max_retries=2
+    def __init__(self, embedding_backend: str = "openai", embedding_model: str = "text-embedding-3-large", use_flash_attention: bool = False):
+        self.embedding_backend = embedding_backend
+        self.embedding_model = embedding_model
+        self.use_flash_attention = use_flash_attention
+        self.embedder: BaseEmbedder = build_embedder(
+            backend=self.embedding_backend,
+            model=self.embedding_model,
+            use_flash_attention=self.use_flash_attention,
         )
-        return llm
 
     @retry(wait=wait_fixed(20), stop=stop_after_attempt(2))
-    def _get_embeddings(self, text: Union[str, List[str]], model: str = "text-embedding-3-large") -> List[float]:
+    def _get_embeddings(self, text: Union[str, List[str]]) -> List[float]:
         if isinstance(text, str) and not text.strip():
             raise ValueError("Input text cannot be an empty string.")
         
         if isinstance(text, list):
-            text_chunks = [text[i:i + 1024] for i in range(0, len(text), 1024)]
+            batch_size = 32
+            embeddings = []
+            for i in range(0, len(text), batch_size):
+                batch = text[i:i + batch_size]
+                embeddings.extend(self.embedder.embed(batch))
+            return embeddings
         else:
-            text_chunks = [text]
-
-        embeddings = []
-        for chunk in text_chunks:
-            response = self.llm.embeddings.create(input=chunk, model=model)
-            embeddings.extend([embedding.embedding for embedding in response.data])
-        
-        return embeddings
+             return self.embedder.embed(text)
 
     def _create_vector_db(self, embeddings: List[float]):
         embeddings_array = np.array(embeddings, dtype=np.float32)
         dimension = len(embeddings[0])
-        index = faiss.IndexFlatIP(dimension)  # Cosine distance
+        index = faiss.IndexFlatIP(dimension)
         index.add(embeddings_array)
         return index
     
@@ -96,12 +95,15 @@ class VectorDBIngestor:
         all_report_paths = list(all_reports_dir.glob("*.json"))
         output_dir.mkdir(parents=True, exist_ok=True)
 
-        for report_path in tqdm(all_report_paths, desc="Processing reports"):
-            with open(report_path, 'r', encoding='utf-8') as file:
-                report_data = json.load(file)
-            index = self._process_report(report_data)
-            sha1_name = report_data["metainfo"]["sha1_name"]
-            faiss_file_path = output_dir / f"{sha1_name}.faiss"
-            faiss.write_index(index, str(faiss_file_path))
+        for report_path in tqdm(all_report_paths, desc="Processing reports for VectorDB"):
+            try:
+                with open(report_path, 'r', encoding='utf-8') as file:
+                    report_data = json.load(file)
+                index = self._process_report(report_data)
+                sha1_name = report_data["metainfo"]["sha1_name"]
+                faiss_file_path = output_dir / f"{sha1_name}.faiss"
+                faiss.write_index(index, str(faiss_file_path))
+            except Exception as e:
+                logger.error(f"Error processing VectorDB for {report_path}: {e}")
 
-        print(f"Processed {len(all_report_paths)} reports")
+        logger.info(f"Processed {len(all_report_paths)} reports (VectorDB)")

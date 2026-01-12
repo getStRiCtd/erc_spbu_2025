@@ -1,0 +1,50 @@
+[project]
+name = "iinod-agent-test"
+version = "0.1.0"
+description = "Enterprise RAG Challenge - система для извлечения информации из годовых отчётов компаний"
+readme = "README.md"
+requires-python = ">=3.9"
+dependencies = [
+    "pymupdf>=1.24.0",
+    "chromadb>=0.4.0",
+    "sentence-transformers>=2.7.0",
+    "transformers>=4.51.0",
+    "openai>=1.0.0",
+    "langchain>=0.1.0",
+    "langchain-community>=0.0.1",
+    "langchain-openai>=0.0.1",
+    "tiktoken>=0.5.0",
+    "python-dotenv>=1.0.0",
+    "tqdm>=4.66.0",
+    "requests>=2.31.0",
+    "pydantic>=2.0.0",
+    "dotenv>=0.9.9",
+    "docling>=2.67.0",
+    "pyprojroot>=0.3.0",
+    "rank-bm25>=0.2.2",
+    "faiss-cpu>=1.13.0",
+    "tabulate>=0.9.0",
+    "langchain-text-splitters>=0.3.11",
+    "json-repair>=0.44.1",
+    "google>=3.0.0",
+    "google-generativeai>=0.8.6",
+    "easyocr>=1.7.2",
+    "hf-xet>=1.2.0",
+    "ipykernel>=6.31.0",
+]
+
+[tool.black]
+line-length = 88
+target-version = ['py39']
+include = '\.pyi?$'
+
+[tool.isort]
+profile = "black"
+line_length = 88
+multi_line_output = 3
+
+[tool.ruff]
+line-length = 88
+target-version = "py39"
+select = ["E", "F", "B", "I"]
+ignore = ["E501"]

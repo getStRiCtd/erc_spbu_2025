@@ -2,7 +2,8 @@ import json
 import tiktoken
 from pathlib import Path
 from typing import List, Dict, Optional
-from langchain.text_splitter import RecursiveCharacterTextSplitter
+from langchain_text_splitters import RecursiveCharacterTextSplitter
+from tqdm import tqdm
 
 class TextSplitter():
     def _get_serialized_tables_by_page(self, tables: List[Dict]) -> Dict[int, List[Dict]]:
@@ -88,7 +89,7 @@ class TextSplitter():
 
         all_report_paths = list(all_report_dir.glob("*.json"))
         
-        for report_path in all_report_paths:
+        for report_path in tqdm(all_report_paths):
             serialized_tables_path = None
             if serialized_tables_dir is not None:
                 serialized_tables_path = serialized_tables_dir / report_path.name

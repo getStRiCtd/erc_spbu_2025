@@ -1,15 +1,13 @@
 import os
 import time
 import logging
-import re
+
 import json
 from tabulate import tabulate
 from pathlib import Path
 from typing import Iterable, List
 
-# from docling.backend.docling_parse_backend import DoclingParseDocumentBackend
 from docling.backend.docling_parse_v2_backend import DoclingParseV2DocumentBackend
-# from docling.backend.pypdfium2_backend import PyPdfiumDocumentBackend
 from docling.datamodel.base_models import ConversionStatus
 from docling.datamodel.document import ConversionResult
 
@@ -17,12 +15,11 @@ _log = logging.getLogger(__name__)
 
 def _process_chunk(pdf_paths, pdf_backend, output_dir, num_threads, metadata_lookup, debug_data_path):
     """Helper function to process a chunk of PDFs in a separate process."""
-    # Create a new parser instance for this process
     parser = PDFParser(
         pdf_backend=pdf_backend,
         output_dir=output_dir,
         num_threads=num_threads,
-        csv_metadata_path=None  # Metadata lookup is passed directly
+        csv_metadata_path=None  
     )
     parser.metadata_lookup = metadata_lookup
     parser.debug_data_path = debug_data_path
@@ -66,7 +63,7 @@ class PDFParser:
                 }
         return metadata_lookup
 
-    def _create_document_converter(self) -> "DocumentConverter": # type: ignore
+    def _create_document_converter(self) -> "DocumentConverter":
         """Creates and returns a DocumentConverter with default pipeline options."""
         from docling.document_converter import DocumentConverter, FormatOption
         from docling.datamodel.pipeline_options import PdfPipelineOptions, TableFormerMode, EasyOcrOptions
@@ -106,7 +103,6 @@ class PDFParser:
                 success_count += 1
                 processor = JsonReportProcessor(metadata_lookup=self.metadata_lookup, debug_data_path=self.debug_data_path)
                 
-                # Normalize the document data to ensure sequential pages
                 data = conv_res.document.export_to_dict()
                 normalized_data = self._normalize_page_sequence(data)
                 
@@ -127,17 +123,13 @@ class PDFParser:
         if 'content' not in data:
             return data
         
-        # Create a copy of the data to modify
         normalized_data = data.copy()
-        
-        # Get existing page numbers and find max page
         existing_pages = {page['page'] for page in data['content']}
         max_page = max(existing_pages)
         
-        # Create template for empty page
         empty_page_template = {
             "content": [],
-            "page_dimensions": {}  # or some default dimensions if needed
+            "page_dimensions": {} 
         }
         
         # Create new content array with all pages
@@ -258,7 +250,7 @@ class JsonReportProcessor:
         assembled_report = {}
         assembled_report['metainfo'] = self.assemble_metainfo(data)
         assembled_report['content'] = self.assemble_content(data)
-        assembled_report['tables'] = self.assemble_tables(conv_result.document.tables, data)
+        assembled_report['tables'] = self.assemble_tables(conv_result.document.tables, data, conv_result.document)
         assembled_report['pictures'] = self.assemble_pictures(data)
         self.debug_data(data)
         return assembled_report
@@ -432,12 +424,12 @@ class JsonReportProcessor:
         sorted_pages = [pages[page_num] for page_num in sorted(pages.keys())]
         return sorted_pages
 
-    def assemble_tables(self, tables, data):
+    def assemble_tables(self, tables, data, document):
         assembled_tables = []
         for i, table in enumerate(tables):
             table_json_obj = table.model_dump()
             table_md = self._table_to_md(table_json_obj)
-            table_html = table.export_to_html()
+            table_html = table.export_to_html(doc=document)
             
             table_data = data['tables'][i]
             table_page_num = table_data['prov'][0]['page_no']

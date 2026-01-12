@@ -2,6 +2,7 @@ import re
 from typing import List, Tuple
 from pathlib import Path
 import json
+from tqdm import tqdm
 
 class PageTextPreparation:
     """
@@ -29,7 +30,7 @@ class PageTextPreparation:
         if reports_dir:
             reports_paths = list(reports_dir.glob('*.json'))
         
-        for report_path in reports_paths:
+        for report_path in tqdm(reports_paths)  :
             with open(report_path, 'r', encoding='utf-8') as file:
                 report_data = json.load(file)
             
@@ -313,6 +314,7 @@ class PageTextPreparation:
                 "checkbox_selected",
                 "checkbox_unselected",
                 "formula",
+                "code"
             ):
                 if not text.strip():
                     i += 1
@@ -323,7 +325,7 @@ class PageTextPreparation:
                 continue
 
             raise ValueError(f"Unknown block type: {block_type}")
-
+            # continue
         return final_blocks
 
     def _render_table_group(self, group_blocks):

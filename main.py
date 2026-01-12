@@ -1,61 +1,67 @@
-import click
+import argparse
+import logging
 from pathlib import Path
-from src.pipeline import Pipeline, configs, preprocess_configs
+from pyprojroot import here
 
-@click.group()
-def cli():
-    """Pipeline command line interface for processing PDF reports and questions."""
-    pass
+from src.pipeline import Pipeline
+from src.config import RunConfig
+from src.logger import setup_logging, get_logger
 
-@cli.command()
-def download_models():
-    """Download required docling models."""
-    click.echo("Downloading docling models...")
-    Pipeline.download_docling_models()
+logger = get_logger(__name__)
 
-@cli.command()
-@click.option('--parallel/--sequential', default=True, help='Run parsing in parallel or sequential mode')
-@click.option('--chunk-size', default=2, help='Number of PDFs to process in each worker')
-@click.option('--max-workers', default=10, help='Number of parallel worker processes')
-def parse_pdfs(parallel, chunk_size, max_workers):
-    """Parse PDF reports with optional parallel processing."""
-    root_path = Path.cwd()
-    pipeline = Pipeline(root_path)
+max_nst_o3m_config = RunConfig(
+    use_serialized_tables=False,
+    parent_document_retrieval=True,
+    llm_reranking=True,
+    parallel_requests=25,
+    submission_name="Demidenko_V0",
+    pipeline_details="Custom pdf parsing + vDB + Router + Parent Document Retrieval + SO CoT; llm = o4-mini",
+    answering_model="o4-mini",
+    config_suffix="_max_nst_o3m",
+    embedding_backend="sentence-transformers",
+    embedding_model="Qwen/Qwen3-Embedding-0.6B",
+    use_flash_attention=False,
+)
+
+CONFIGS = {
+    "max_nst_o3m": max_nst_o3m_config,
+}
+
+def main():
+    parser = argparse.ArgumentParser(description="Run the RAG pipeline.")
+    parser.add_argument("--config", type=str, default="max_nst_o3m", choices=CONFIGS.keys(), help="Configuration to use.")
+    parser.add_argument("--steps", nargs="+", default=["all"], choices=["parse", "serialize", "merge", "markdown", "chunk", "vectordb", "questions", "all"], help="Pipeline steps to run.")
+    parser.add_argument("--log-level", default="INFO", choices=["DEBUG", "INFO", "WARNING", "ERROR"], help="Logging level.")
     
-    click.echo(f"Parsing PDFs (parallel={parallel}, chunk_size={chunk_size}, max_workers={max_workers})")
-    pipeline.parse_pdf_reports(parallel=parallel, chunk_size=chunk_size, max_workers=max_workers)
-
-@cli.command()
-@click.option('--max-workers', default=10, help='Number of workers for table serialization')
-def serialize_tables(max_workers):
-    """Serialize tables in parsed reports using parallel threading."""
-    root_path = Path.cwd()
-    pipeline = Pipeline(root_path)
+    args = parser.parse_args()
     
-    click.echo(f"Serializing tables (max_workers={max_workers})...")
-    pipeline.serialize_tables(max_workers=max_workers)
-
-@cli.command()
-@click.option('--config', type=click.Choice(['ser_tab', 'no_ser_tab']), default='no_ser_tab', help='Configuration preset to use')
-def process_reports(config):
-    """Process parsed reports through the pipeline stages."""
-    root_path = Path.cwd()
-    run_config = preprocess_configs[config]
-    pipeline = Pipeline(root_path, run_config=run_config)
+    setup_logging(log_level=getattr(logging, args.log_level))
     
-    click.echo(f"Processing parsed reports (config={config})...")
-    pipeline.process_parsed_reports()
-
-@cli.command()
-@click.option('--config', type=click.Choice(['base', 'pdr', 'max', 'max_no_ser_tab', 'max_nst_o3m', 'max_st_o3m', 'ibm_llama70b', 'ibm_llama8b', 'gemini_thinking']), default='base', help='Configuration preset to use')
-def process_questions(config):
-    """Process questions using the pipeline."""
-    root_path = Path.cwd()
-    run_config = configs[config]
-    pipeline = Pipeline(root_path, run_config=run_config)
+    config = CONFIGS[args.config]
+    root_path = here() / "data"
     
-    click.echo(f"Processing questions (config={config})...")
-    pipeline.process_questions()
+    logger.info(f"Initializing pipeline with config: {args.config}")
+    pipeline = Pipeline(root_path, run_config=config)
+    
+    if "all" in args.steps:
+            logger.info("Running default pipeline steps (Vector DB creation -> Question Processing)")
+            pipeline.create_vector_dbs()
+            pipeline.process_questions()
+    else:
+        if "parse" in args.steps:
+            pipeline.parse_pdf_reports(parallel=True)
+        if "serialize" in args.steps:
+            pipeline.serialize_tables()
+        if "merge" in args.steps:
+            pipeline.merge_reports()
+        if "markdown" in args.steps:
+            pipeline.export_reports_to_markdown()
+        if "chunk" in args.steps:
+            pipeline.chunk_reports()
+        if "vectordb" in args.steps:
+            pipeline.create_vector_dbs()
+        if "questions" in args.steps:
+            pipeline.process_questions()
 
-if __name__ == '__main__':
-    cli()
+if __name__ == "__main__":
+    main()

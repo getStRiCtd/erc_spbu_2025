@@ -25,7 +25,10 @@ class QuestionsProcessor:
         parallel_requests: int = 10,
         api_provider: str = "openai",
         answering_model: str = "gpt-4o-2024-08-06",
-        full_context: bool = False
+        full_context: bool = False,
+        embedding_backend: str = "openai",
+        embedding_model: str = "text-embedding-3-large",
+        use_flash_attention: bool = False,
     ):
         self.questions = self._load_questions(questions_file_path)
         self.documents_dir = Path(documents_dir)
@@ -42,6 +45,9 @@ class QuestionsProcessor:
         self.api_provider = api_provider
         self.openai_processor = APIProcessor(provider=api_provider)
         self.full_context = full_context
+        self.embedding_backend = embedding_backend
+        self.embedding_model = embedding_model
+        self.use_flash_attention = use_flash_attention
 
         self.answer_details = []
         self.detail_counter = 0
@@ -123,12 +129,18 @@ class QuestionsProcessor:
         if self.llm_reranking:
             retriever = HybridRetriever(
                 vector_db_dir=self.vector_db_dir,
-                documents_dir=self.documents_dir
+                documents_dir=self.documents_dir,
+                embedding_backend=self.embedding_backend,
+                embedding_model=self.embedding_model,
+                use_flash_attention=self.use_flash_attention,
             )
         else:
             retriever = VectorRetriever(
                 vector_db_dir=self.vector_db_dir,
-                documents_dir=self.documents_dir
+                documents_dir=self.documents_dir,
+                embedding_backend=self.embedding_backend,
+                embedding_model=self.embedding_model,
+                use_flash_attention=self.use_flash_attention,
             )
 
         if self.full_context:
@@ -249,7 +261,6 @@ class QuestionsProcessor:
                 for i in range(0, total_questions, parallel_threads):
                     batch = questions_with_index[i : i + parallel_threads]
                     with concurrent.futures.ThreadPoolExecutor(max_workers=parallel_threads) as executor:
-                        # executor.map will return results in the same order as the input list.
                         batch_results = list(executor.map(self._process_single_question, batch))
                     processed_questions.extend(batch_results)
                     

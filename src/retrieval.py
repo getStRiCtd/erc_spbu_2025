@@ -10,6 +10,7 @@ from dotenv import load_dotenv
 import os
 import numpy as np
 from src.reranking import LLMReranker
+from src.embeddings import build_embedder, BaseEmbedder
 
 _log = logging.getLogger(__name__)
 
@@ -78,15 +79,24 @@ class BM25Retriever:
 
 
 class VectorRetriever:
-    def __init__(self, vector_db_dir: Path, documents_dir: Path):
+    def __init__(self, vector_db_dir: Path, documents_dir: Path, embedding_backend: str = "openai", embedding_model: str = "text-embedding-3-large", use_flash_attention: bool = False):
         self.vector_db_dir = vector_db_dir
         self.documents_dir = documents_dir
         self.all_dbs = self._load_dbs()
+        self.embedding_backend = embedding_backend
+        self.embedding_model = embedding_model
+        self.use_flash_attention = use_flash_attention
         self.llm = self._set_up_llm()
+        self.embedder: BaseEmbedder = build_embedder(
+            backend=self.embedding_backend,
+            model=self.embedding_model,
+            use_flash_attention=self.use_flash_attention,
+        )
 
     def _set_up_llm(self):
         load_dotenv()
         llm = OpenAI(
+            base_url="https://openrouter.ai/api/v1",
             api_key=os.getenv("OPENAI_API_KEY"),
             timeout=None,
             max_retries=2
@@ -97,6 +107,7 @@ class VectorRetriever:
     def set_up_llm():
         load_dotenv()
         llm = OpenAI(
+            base_url="https://openrouter.ai/api/v1",
             api_key=os.getenv("OPENAI_API_KEY"),
             timeout=None,
             max_retries=2
@@ -173,11 +184,7 @@ class VectorRetriever:
         
         actual_top_n = min(top_n, len(chunks))
         
-        embedding = self.llm.embeddings.create(
-            input=query,
-            model="text-embedding-3-large"
-        )
-        embedding = embedding.data[0].embedding
+        embedding = self.embedder.embed(query)[0]
         embedding_array = np.array(embedding, dtype=np.float32).reshape(1, -1)
         distances, indices = vector_db.search(x=embedding_array, k=actual_top_n)
     
@@ -238,8 +245,14 @@ class VectorRetriever:
 
 
 class HybridRetriever:
-    def __init__(self, vector_db_dir: Path, documents_dir: Path):
-        self.vector_retriever = VectorRetriever(vector_db_dir, documents_dir)
+    def __init__(self, vector_db_dir: Path, documents_dir: Path, embedding_backend: str = "openai", embedding_model: str = "text-embedding-3-large", use_flash_attention: bool = False):
+        self.vector_retriever = VectorRetriever(
+            vector_db_dir,
+            documents_dir,
+            embedding_backend=embedding_backend,
+            embedding_model=embedding_model,
+            use_flash_attention=use_flash_attention,
+        )
         self.reranker = LLMReranker()
         
     def retrieve_by_company_name(

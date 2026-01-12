@@ -21,11 +21,11 @@ class BaseOpenaiProcessor:
     def __init__(self):
         self.llm = self.set_up_llm()
         self.default_model = 'gpt-4o-2024-08-06'
-        # self.default_model = 'gpt-4o-mini-2024-07-18',
 
     def set_up_llm(self):
         load_dotenv()
         llm = OpenAI(
+            base_url="https://openrouter.ai/api/v1",
             api_key=os.getenv("OPENAI_API_KEY"),
             timeout=None,
             max_retries=2
@@ -36,7 +36,7 @@ class BaseOpenaiProcessor:
         self,
         model=None,
         temperature=0.5,
-        seed=None, # For deterministic ouptputs
+        seed=None,
         system_content='You are a helpful assistant.',
         human_content='Hello!',
         is_structured=False,
