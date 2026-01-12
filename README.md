@@ -1,5 +1,6 @@
 Pooled from https://github.com/IlyaRice/RAG-Challenge-2 <br>
 Update embedder to Qwen-Embeddings-0.6B
+Use IBM granite Docling to parse pdf
 Switch model to o4-mini
 
 ```bash
